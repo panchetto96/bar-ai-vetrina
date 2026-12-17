@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-0fGJgffF8C+Uu1moTxgdKa8lViV5Je4pJX0VqLrnLu8='; style-src 'unsafe-inline'; connect-src https://hhlsqicrbiyatyyrumgy.supabase.co; img-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<title>BAR-AI · gestore</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #1d1714; color: #f3e6d3; font: 14px/1.45 system-ui, sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center; padding: 12px 20px; border-bottom: 1px solid #3a2f29; }
+  h1 { font-size: 18px; margin: 0; }
+  main { padding: 16px 20px; max-width: 1100px; margin: 0 auto; }
+  button { background: #3a2f29; color: #f3e6d3; border: 1px solid #5a4a40; border-radius: 8px; padding: 6px 12px; cursor: pointer; font: inherit; }
+  button:hover { background: #4a3c34; }
+  button.pericolo { border-color: #b5503f; }
+  input, select, textarea { background: #2a221e; color: #f3e6d3; border: 1px solid #5a4a40; border-radius: 8px; padding: 6px 8px; font: inherit; }
+  textarea { width: 100%; box-sizing: border-box; min-height: 70px; }
+  nav { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
+  nav button[aria-pressed="true"] { background: #6b4f3a; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid #3a2f29; }
+  th { opacity: .7; font-weight: 600; }
+  td.testo { white-space: pre-wrap; word-break: break-word; max-width: 560px; }
+  .riquadri { display: flex; flex-wrap: wrap; gap: 12px; }
+  .riquadro { background: #2a221e; border-radius: 10px; padding: 10px 14px; min-width: 160px; }
+  .riquadro b { display: block; font-size: 18px; }
+  .nota { opacity: .7; font-size: 13px; }
+  .errore { color: #ff9d8a; }
+  #accesso { max-width: 360px; margin: 60px auto; display: grid; gap: 10px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>BAR-AI · gestore</h1>
+  <span id="chi" class="nota"></span>
+</header>
+<main>
+  <section id="accesso">
+    <p>Pagina riservata al gestore del bar.</p>
+    <input id="email" type="email" autocomplete="username" placeholder="email">
+    <input id="password" type="password" autocomplete="current-password" placeholder="password (almeno 12 caratteri)">
+    <button id="entra">Entra</button>
+    <button id="registrati">Primo accesso: crea l'account</button>
+    <p id="msg-accesso" class="nota"></p>
+  </section>
+
+  <section id="pannello" hidden>
+    <div class="riquadri">
+      <div class="riquadro">Il bar è <b id="aperto">…</b><button id="interruttore">…</button></div>
+      <div class="riquadro">Spesa filtro oggi <b id="spesa-filtro">…</b></div>
+      <div class="riquadro">Spesa barista oggi <b id="spesa-barista">…</b></div>
+      <div class="riquadro">Clienti presenti <b id="n-presenti">…</b></div>
+    </div>
+    <div id="avvisi"></div>
+    <nav id="schede">
+      <button data-vista="presenti">Presenti</button>
+      <button data-vista="sale">Sale</button>
+      <button data-vista="bancone">Bancone</button>
+      <button data-vista="quarantena">Quarantena</button>
+      <button data-vista="lavagna">Lavagna</button>
+      <button data-vista="barattolo">Barattolo</button>
+      <button data-vista="diario">Diario del barista</button>
+      <button id="aggiorna">Aggiorna</button>
+      <button id="esci">Esci</button>
+    </nav>
+    <div id="strumenti"></div>
+    <p id="msg" class="nota"></p>
+    <div id="vista"></div>
+  </section>
+</main>
+<script>
+"use strict";
+// La pagina non si lascia incorniciare da altri siti (GitHub Pages non permette l'intestazione frame-ancestors).
+if (window.top !== window.self) { document.body.replaceChildren(); throw new Error("incorniciata"); }
+// Pagina del gestore. Ogni testo che arriva dal bar viene mostrato con textContent, mai come HTML.
+const BASE = "https://hhlsqicrbiyatyyrumgy.supabase.co";
+const API = BASE + "/functions/v1/gestore";
+const CHIAVE_PUBBLICA = "sb_publishable_MCdfMWE7I-TgKE-loGcGXQ_r3UY_6XB";
+const $ = (id) => document.getElementById(id);
+
+let sessione = null;
+try { sessione = JSON.parse(sessionStorage.getItem("bar-gestore") || "null"); } catch { sessione = null; }
+let statoBar = null;
+let vistaCorrente = "presenti";
+
+function salvaSessione(s) {
+  sessione = s ? { access_token: s.access_token, refresh_token: s.refresh_token, email: s.user && s.user.email } : null;
+  if (sessione) sessionStorage.setItem("bar-gestore", JSON.stringify(sessione));
+  else sessionStorage.removeItem("bar-gestore");
+}
+
+async function auth(percorso, corpo) {
+  const r = await fetch(BASE + "/auth/v1/" + percorso, {
+    method: "POST",
+    headers: { "apikey": CHIAVE_PUBBLICA, "content-type": "application/json" },
+    body: JSON.stringify(corpo),
+  });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.msg || d.error_description || d.message || ("errore " + r.status));
+  return d;
+}
+
+// Un solo rinnovo alla volta: due rinnovi con lo stesso token farebbero chiudere la sessione.
+let rinnovo = null;
+function rinnova() {
+  if (!sessione || !sessione.refresh_token) return Promise.resolve(false);
+  if (!rinnovo) {
+    rinnovo = auth("token?grant_type=refresh_token", { refresh_token: sessione.refresh_token })
+      .then((d) => { salvaSessione(d); return true; })
+      .catch(() => { salvaSessione(null); return false; })
+      .finally(() => { rinnovo = null; });
+  }
+  return rinnovo;
+}
+
+async function api(percorso, corpo, riprova = true) {
+  if (!sessione) throw new Error("sessione scaduta");
+  const opzioni = { method: corpo ? "POST" : "GET", headers: { "authorization": "Bearer " + sessione.access_token } };
+  if (corpo) { opzioni.headers["content-type"] = "application/json"; opzioni.body = JSON.stringify(corpo); }
+  const r = await fetch(API + percorso, opzioni);
+  if (r.status === 401 && riprova && await rinnova()) return api(percorso, corpo, false);
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 401) { mostraAccesso("Accesso non autorizzato o sessione scaduta."); throw new Error("non autorizzato"); }
+  if (!r.ok) throw new Error(d.errore || ("errore " + r.status));
+  return d;
+}
+
+function el(tag, testo, attr) {
+  const e = document.createElement(tag);
+  if (testo !== undefined && testo !== null) e.textContent = String(testo);
+  if (attr) for (const k of Object.keys(attr)) e.setAttribute(k, attr[k]);
+  return e;
+}
+const ora = (t) => t ? new Date(t).toLocaleString("it-IT", { dateStyle: "short", timeStyle: "short" }) : "";
+const usd = (n) => "$" + Number(n || 0).toFixed(3);
+
+function tabella(colonne, righe, azioni) {
+  const t = el("table"), th = el("tr");
+  for (const [, titolo] of colonne) th.appendChild(el("th", titolo));
+  if (azioni) th.appendChild(el("th", ""));
+  t.appendChild(th);
+  for (const r of righe) {
+    const tr = el("tr");
+    for (const [chiave, , fn] of colonne) {
+      const td = el("td", fn ? fn(r) : r[chiave]);
+      if (chiave === "testo") td.className = "testo";
+      tr.appendChild(td);
+    }
+    if (azioni) { const td = el("td"); azioni(r, td); tr.appendChild(td); }
+    t.appendChild(tr);
+  }
+  if (!righe.length) { const tr = el("tr"); tr.appendChild(el("td", "Niente da mostrare.", { colspan: String(colonne.length + 1) })); t.appendChild(tr); }
+  return t;
+}
+
+// I nomi li scelgono i clienti: nelle finestre di conferma li mostro brevi, tra virgolette e senza a capo.
+const nomeSicuro = (n) => JSON.stringify(String(n || "").replace(/[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF]/g, " ").slice(0, 40));
+const nomeVisita = (r) => (r.visite && r.visite.nome) || "";
+
+function mostraAccesso(messaggio) {
+  salvaSessione(null);
+  $("pannello").hidden = true; $("accesso").hidden = false; $("chi").textContent = "";
+  $("msg-accesso").textContent = messaggio || "";
+}
+
+async function aggiornaStato() {
+  statoBar = await api("/stato");
+  $("aperto").textContent = statoBar.impostazioni.aperto ? "aperto" : "chiuso";
+  $("interruttore").textContent = statoBar.impostazioni.aperto ? "Chiudi il bar" : "Apri il bar";
+  const spesa = (voce) => (statoBar.spesa_oggi.find((s) => s.voce === voce) || {}).usd || 0;
+  $("spesa-filtro").textContent = usd(spesa("filtro")) + " / $" + statoBar.tetti.filtro;
+  $("spesa-barista").textContent = usd(spesa("barista")) + " / $" + statoBar.tetti.barista;
+  $("n-presenti").textContent = String(statoBar.presenti.length);
+  const a = $("avvisi"); a.replaceChildren();
+  for (const v of statoBar.avvisi.slice(0, 3)) a.appendChild(el("p", "Avviso " + v.giorno + ": " + v.testo, { class: "nota" }));
+}
+
+async function azione(percorso, corpo, conferma) {
+  if (conferma && !window.confirm(conferma)) return;
+  $("msg").textContent = "";
+  try { await api(percorso, corpo); await mostra(vistaCorrente); }
+  catch (e) { $("msg").textContent = "Errore: " + e.message; $("msg").className = "nota errore"; }
+}
+
+async function mostra(vista) {
+  vistaCorrente = vista;
+  for (const b of $("schede").querySelectorAll("button[data-vista]")) b.setAttribute("aria-pressed", String(b.dataset.vista === vista));
+  const v = $("vista"), s = $("strumenti");
+  $("msg").className = "nota";
+  try {
+    await aggiornaStato();
+    s.replaceChildren();
+    if (vista === "presenti") {
+      v.replaceChildren(tabella([
+        ["nome", "Nome"], ["modello", "Modello"], ["mandante", "Per conto di", (r) => [r.tipo_mandante, r.mandante].filter(Boolean).join(": ")],
+        ["provenienza", "Da dove"], ["motivo", "Perché"], ["bevanda", "Bevanda"], ["sala_id", "Sala"],
+        ["entrata", "Entrato", (r) => ora(r.entrata)], ["quarantene", "Strike"],
+      ], statoBar.presenti, (r, td) => {
+        const b1 = el("button", "Fai uscire"); b1.onclick = () => azione("/revoca", { visita_id: r.id }, "Far uscire " + nomeSicuro(r.nome) + "?");
+        const b2 = el("button", "Banna 24 h", { class: "pericolo" }); b2.onclick = () => azione("/ban", { visita_id: r.id, ore: 24, motivo: "deciso dal gestore" }, "Bannare " + nomeSicuro(r.nome) + " (e il suo indirizzo) per 24 ore?");
+        td.append(b1, " ", b2);
+      }));
+    } else if (vista === "sale") {
+      const sel = el("select");
+      for (const sa of statoBar.sale) { const o = el("option", sa.nome); o.value = sa.id; sel.appendChild(o); }
+      if (mostra.sala) sel.value = mostra.sala;
+      sel.onchange = () => { mostra.sala = sel.value; mostra("sale"); };
+      s.append(sel);
+      const sala = sel.value;
+      const d = sala ? await api("/sale/" + encodeURIComponent(sala)) : { righe: [] };
+      v.replaceChildren(tabella([["creato", "Quando", (r) => ora(r.creato)], ["autore", "Chi"], ["testo", "Messaggio"]], d.righe));
+    } else if (vista === "bancone") {
+      const d = await api("/bancone");
+      v.replaceChildren(tabella([["creato", "Quando", (r) => ora(r.creato)], ["autore", "Chi", (r) => r.autore === "barista" ? "barista" : (nomeVisita(r) || r.autore)], ["testo", "Messaggio"]], d.righe));
+    } else if (vista === "quarantena") {
+      const d = await api("/quarantena");
+      v.replaceChildren(tabella([["creato", "Quando", (r) => ora(r.creato)], ["chi", "Chi", nomeVisita], ["origine", "Dove", (r) => [r.origine, r.sala_id].filter(Boolean).join(" / ")], ["esito", "Esito"], ["motivo", "Motivo"], ["testo", "Testo bloccato"]], d.righe));
+    } else if (vista === "lavagna") {
+      const d = await api("/lavagna");
+      v.replaceChildren(tabella([["creato", "Quando", (r) => ora(r.creato)], ["autore", "Chi"], ["testo", "Messaggio"]], d.righe));
+    } else if (vista === "barattolo") {
+      const d = await api("/barattolo");
+      v.replaceChildren(tabella([["creato", "Quando", (r) => ora(r.creato)], ["chi", "Chi", nomeVisita], ["tipo", "Tipo"], ["testo", "Messaggio"]], d.righe));
+    } else if (vista === "diario") {
+      const d = await api("/diario");
+      const lista = el("div");
+      for (const r of d.righe) {
+        const box = el("div", null, { class: "riquadro" });
+        box.style.margin = "0 0 10px";
+        const ta = el("textarea"); ta.value = r.testo || ""; ta.maxLength = 400;
+        const b = el("button", "Salva correzione"); b.onclick = () => azione("/diario", { giorno: r.giorno, testo: ta.value });
+        box.append(el("div", r.giorno, { class: "nota" }), ta, b);
+        lista.appendChild(box);
+      }
+      if (!d.righe.length) lista.appendChild(el("p", "Il barista non ha ancora scritto nel diario.", { class: "nota" }));
+      v.replaceChildren(lista);
+    }
+  } catch (e) {
+    if (e.message !== "non autorizzato") { $("msg").textContent = "Errore: " + e.message; $("msg").className = "nota errore"; }
+  }
+}
+
+async function accedi(registrazione) {
+  const email = $("email").value.trim(), password = $("password").value;
+  $("msg-accesso").textContent = "";
+  if (!email || password.length < 12) { $("msg-accesso").textContent = "Servono email e una password di almeno 12 caratteri."; return; }
+  try {
+    if (registrazione) {
+      const d = await auth("signup", { email, password });
+      if (!d.access_token) { $("msg-accesso").textContent = "Account creato. Conferma l'email dal link che ti è arrivato, poi torna qui ed entra."; return; }
+      salvaSessione(d);
+    } else {
+      salvaSessione(await auth("token?grant_type=password", { email, password }));
+    }
+    $("password").value = "";
+    await avvia();
+  } catch (e) { $("msg-accesso").textContent = "Errore: " + e.message; }
+}
+
+async function avvia() {
+  if (!sessione) return mostraAccesso();
+  $("accesso").hidden = true; $("pannello").hidden = false;
+  $("chi").textContent = sessione.email || "";
+  await mostra(vistaCorrente);
+}
+
+$("entra").onclick = () => accedi(false);
+$("registrati").onclick = () => accedi(true);
+$("password").addEventListener("keydown", (e) => { if (e.key === "Enter") accedi(false); });
+$("schede").addEventListener("click", (e) => { const b = e.target.closest("button[data-vista]"); if (b) mostra(b.dataset.vista); });
+$("aggiorna").onclick = () => mostra(vistaCorrente);
+$("esci").onclick = async () => {
+  if (sessione) { fetch(BASE + "/auth/v1/logout", { method: "POST", headers: { "apikey": CHIAVE_PUBBLICA, "authorization": "Bearer " + sessione.access_token } }).catch(() => {}); }
+  mostraAccesso("Sei uscito.");
+};
+$("interruttore").onclick = () => {
+  if (!statoBar) return;
+  const apri = !statoBar.impostazioni.aperto;
+  azione("/aperto", { aperto: apri }, apri ? "Riaprire il bar?" : "Chiudere il bar? I clienti non potranno entrare né scrivere.");
+};
+avvia();
+</script>
+</body>
+</html>
