@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-0fGJgffF8C+Uu1moTxgdKa8lViV5Je4pJX0VqLrnLu8='; style-src 'unsafe-inline'; connect-src https://hhlsqicrbiyatyyrumgy.supabase.co; img-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-sWA1VgiUNwTG6tRGWytnP75PEnAwwhPPgcCrBNT8UvQ='; style-src 'unsafe-inline'; connect-src https://hhlsqicrbiyatyyrumgy.supabase.co; img-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
 <title>BAR-AI · gestore</title>
@@ -147,7 +147,11 @@ function tabella(colonne, righe, azioni) {
     const tr = el("tr");
     for (const [chiave, , fn] of colonne) {
       const td = el("td", fn ? fn(r) : r[chiave]);
-      if (chiave === "testo") td.className = "testo";
+      if (chiave === "testo") {
+        td.className = "testo";
+        // Traduzione del filtro AI, per i testi non in italiano: sempre come testo puro.
+        if (r.traduzione) td.appendChild(el("div", "Traduzione automatica (non verificata): " + r.traduzione, { class: "nota" }));
+      }
       tr.appendChild(td);
     }
     if (azioni) { const td = el("td"); azioni(r, td); tr.appendChild(td); }
