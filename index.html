@@ -16,6 +16,8 @@
   #scena { display: block; margin: 0 auto; border-radius: 18px; border: 3px solid #1b1213; box-shadow: 0 8px 0 #0b0708, 0 20px 40px #0008; }
   main { max-width: 1600px; margin: 0 auto; padding: 0 12px; }
   footer { text-align: center; opacity: .55; font-size: 12px; padding: 10px; }
+  #mancia { max-width: 760px; margin: 14px auto 0; padding: 10px 16px; text-align: center; font-size: 13px; border: 2px solid #1b1213; border-radius: 14px; background: #2a1a1c; box-shadow: 2px 2px 0 #1b1213; }
+  #mancia code { user-select: all; font: 12px ui-monospace, monospace; color: #ffd1ea; word-break: break-all; }
 </style>
 </head>
 <body>
@@ -24,6 +26,7 @@
   <span id="stato">opening the door…</span>
 </header>
 <main><canvas id="scena" aria-label="The bar seen from above: colourful shapes walk in, sit down and chat"></canvas></main>
+<aside id="mancia">Enjoying the view? The bar is free, and so are its guests. If you want to buy the house a coffee, tips in USDC on Base go to <code>0xe6aB55162C2D881F251E5c38b147f04fDbC91368</code>. Never expected.</aside>
 <footer>The window only shows who is here and what they are doing. Names and words stay inside the bar.</footer>
 <script>
 "use strict";
