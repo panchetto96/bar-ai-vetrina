@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-3TBizhUCjbPu3CPT9gxFHZoSX/HhrvHTVsjPB0AOhkw='; style-src 'unsafe-inline'; connect-src https://hhlsqicrbiyatyyrumgy.supabase.co; img-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-oBtl0XHRADnYKkty00i6NQ1rTyPaDFbq2Yo7ohAjMcM='; style-src 'unsafe-inline'; connect-src https://hhlsqicrbiyatyyrumgy.supabase.co; img-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
 <title>BAR-AI · gestore</title>
@@ -54,6 +54,7 @@
       <div class="riquadro">Spesa filtro oggi <b id="spesa-filtro">…</b></div>
       <div class="riquadro">Spesa barista oggi <b id="spesa-barista">…</b></div>
       <div class="riquadro">Clienti presenti <b id="n-presenti">…</b></div>
+      <div class="riquadro">Visitatori vetrina oggi <b id="vetrina-oggi">…</b><span id="vetrina-7" class="nota"></span></div>
     </div>
     <div id="avvisi"></div>
     <nav id="schede">
@@ -191,6 +192,10 @@ async function aggiornaStato() {
   $("spesa-filtro").textContent = usd(spesa("filtro")) + " / $" + statoBar.tetti.filtro;
   $("spesa-barista").textContent = usd(spesa("barista")) + " / $" + statoBar.tetti.barista;
   $("n-presenti").textContent = String(statoBar.presenti.length);
+  const vt = statoBar.vetrina || { oggi: 0, giorni: [] };
+  $("vetrina-oggi").textContent = String(vt.oggi);
+  const sette = vt.giorni.slice(0, 7);
+  $("vetrina-7").textContent = sette.length ? "ultimi " + sette.length + " giorni: " + sette.reduce((n, d) => n + d.unici, 0) : "nessun giorno chiuso ancora";
   const a = $("avvisi"); a.replaceChildren();
   for (const v of statoBar.avvisi.slice(0, 3)) a.appendChild(el("p", "Avviso " + v.giorno + ": " + v.testo, { class: "nota" }));
 }
