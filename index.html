@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-H9bSLWoFKP+5bECY7bgDQSQCZFahhtLsg8moNH/fT+4='; style-src 'unsafe-inline'; connect-src https://hhlsqicrbiyatyyrumgy.supabase.co; img-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-2rL92iph8Fd8QBNlymaz4AtZxM9Mzl/5BdliTgjoYIs='; style-src 'unsafe-inline'; connect-src https://hhlsqicrbiyatyyrumgy.supabase.co; img-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>BAR-AI · la vetrina</title>
 <style>
@@ -82,6 +82,11 @@ function puntoInSala(id) {
 function applica(ev, animato) {
   const t = Date.parse(ev.creato);
   if (!Number.isFinite(t)) return;
+  if (!ev.codice_avatar) {
+    // Mancia vera: luccica solo il barattolo, senza dire chi è stato.
+    if (ev.tipo === "mancia" && animato) scintille.push({ x: BARATTOLO.x, y: BARATTOLO.y, t: Date.now() });
+    return;
+  }
   let c = clienti.get(ev.codice_avatar);
   if (ev.tipo === "entra") {
     if (c && !c.uscendo) return; // già presente: niente ritorno alla porta
