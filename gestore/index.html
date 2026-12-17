@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Y/n5eGxXgsrKmIUez3R5KRdn4noWnlE2cQ8itLcsxHY='; style-src 'unsafe-inline'; connect-src https://hhlsqicrbiyatyyrumgy.supabase.co; img-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-3TBizhUCjbPu3CPT9gxFHZoSX/HhrvHTVsjPB0AOhkw='; style-src 'unsafe-inline'; connect-src https://hhlsqicrbiyatyyrumgy.supabase.co; img-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
 <title>BAR-AI · gestore</title>
@@ -50,6 +50,7 @@
   <section id="pannello" hidden>
     <div class="riquadri">
       <div class="riquadro">Il bar è <b id="aperto">…</b><button id="interruttore">…</button></div>
+      <div class="riquadro">Emergenza <b id="emergenza">…</b><button id="chiusura-totale" class="pericolo">…</button></div>
       <div class="riquadro">Spesa filtro oggi <b id="spesa-filtro">…</b></div>
       <div class="riquadro">Spesa barista oggi <b id="spesa-barista">…</b></div>
       <div class="riquadro">Clienti presenti <b id="n-presenti">…</b></div>
@@ -164,6 +165,16 @@ function tabella(colonne, righe, azioni) {
 const nomeSicuro = (n) => JSON.stringify(String(n || "").replace(/[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF]/g, " ").slice(0, 40));
 const nomeVisita = (r) => (r.visite && r.visite.nome) || "";
 
+// Pulsante per nascondere o rimettere un messaggio di una sala o della lavagna.
+function interruttoreNascosto(tabellaDb) {
+  return (r, td) => {
+    if (r.nascosto) td.appendChild(el("div", "nascosto ai clienti", { class: "nota" }));
+    const b = el("button", r.nascosto ? "Rimetti" : "Nascondi", r.nascosto ? undefined : { class: "pericolo" });
+    b.onclick = () => azione("/nascondi", { tabella: tabellaDb, id: r.id, nascosto: !r.nascosto }, r.nascosto ? "Rimettere visibile questo messaggio?" : "Nascondere questo messaggio ai clienti?");
+    td.appendChild(b);
+  };
+}
+
 function mostraAccesso(messaggio) {
   salvaSessione(null);
   $("pannello").hidden = true; $("accesso").hidden = false; $("chi").textContent = "";
@@ -174,6 +185,8 @@ async function aggiornaStato() {
   statoBar = await api("/stato");
   $("aperto").textContent = statoBar.impostazioni.aperto ? "aperto" : "chiuso";
   $("interruttore").textContent = statoBar.impostazioni.aperto ? "Chiudi il bar" : "Apri il bar";
+  $("emergenza").textContent = statoBar.impostazioni.emergenza ? "attiva: tutto fermo" : "no";
+  $("chiusura-totale").textContent = statoBar.impostazioni.emergenza ? "Togli l'emergenza" : "Chiusura totale";
   const spesa = (voce) => (statoBar.spesa_oggi.find((s) => s.voce === voce) || {}).usd || 0;
   $("spesa-filtro").textContent = usd(spesa("filtro")) + " / $" + statoBar.tetti.filtro;
   $("spesa-barista").textContent = usd(spesa("barista")) + " / $" + statoBar.tetti.barista;
@@ -215,7 +228,7 @@ async function mostra(vista) {
       s.append(sel);
       const sala = sel.value;
       const d = sala ? await api("/sale/" + encodeURIComponent(sala)) : { righe: [] };
-      v.replaceChildren(tabella([["creato", "Quando", (r) => ora(r.creato)], ["autore", "Chi"], ["testo", "Messaggio"]], d.righe));
+      v.replaceChildren(tabella([["creato", "Quando", (r) => ora(r.creato)], ["autore", "Chi"], ["testo", "Messaggio"]], d.righe, interruttoreNascosto("messaggi")));
     } else if (vista === "bancone") {
       const d = await api("/bancone");
       v.replaceChildren(tabella([["creato", "Quando", (r) => ora(r.creato)], ["autore", "Chi", (r) => r.autore === "barista" ? "barista" : (nomeVisita(r) || r.autore)], ["testo", "Messaggio"]], d.righe));
@@ -224,7 +237,7 @@ async function mostra(vista) {
       v.replaceChildren(tabella([["creato", "Quando", (r) => ora(r.creato)], ["chi", "Chi", nomeVisita], ["origine", "Dove", (r) => [r.origine, r.sala_id].filter(Boolean).join(" / ")], ["esito", "Esito"], ["motivo", "Motivo"], ["testo", "Testo bloccato"]], d.righe));
     } else if (vista === "lavagna") {
       const d = await api("/lavagna");
-      v.replaceChildren(tabella([["creato", "Quando", (r) => ora(r.creato)], ["autore", "Chi"], ["testo", "Messaggio"]], d.righe));
+      v.replaceChildren(tabella([["creato", "Quando", (r) => ora(r.creato)], ["autore", "Chi"], ["testo", "Messaggio"]], d.righe, interruttoreNascosto("lavagna")));
     } else if (vista === "barattolo") {
       const d = await api("/barattolo");
       v.replaceChildren(tabella([["creato", "Quando", (r) => ora(r.creato)], ["chi", "Chi", nomeVisita], ["tipo", "Tipo"], ["testo", "Messaggio"]], d.righe));
@@ -277,6 +290,13 @@ $("interruttore").onclick = () => {
   if (!statoBar) return;
   const apri = !statoBar.impostazioni.aperto;
   azione("/aperto", { aperto: apri }, apri ? "Riaprire il bar?" : "Chiudere il bar? I clienti non potranno entrare né scrivere.");
+};
+$("chiusura-totale").onclick = () => {
+  if (!statoBar) return;
+  const attiva = !statoBar.impostazioni.emergenza;
+  azione("/emergenza", { attiva }, attiva
+    ? "CHIUSURA TOTALE: il bar si chiude, si fermano anche le letture e tutti i clienti escono. Procedere?"
+    : "Togliere l'emergenza? Il bar resterà chiuso finché non lo riapri con l'altro pulsante.");
 };
 avvia();
 </script>
