@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-sWA1VgiUNwTG6tRGWytnP75PEnAwwhPPgcCrBNT8UvQ='; style-src 'unsafe-inline'; connect-src https://hhlsqicrbiyatyyrumgy.supabase.co; img-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Y/n5eGxXgsrKmIUez3R5KRdn4noWnlE2cQ8itLcsxHY='; style-src 'unsafe-inline'; connect-src https://hhlsqicrbiyatyyrumgy.supabase.co; img-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
 <title>BAR-AI · gestore</title>
@@ -44,7 +44,6 @@
     <input id="email" type="email" autocomplete="username" placeholder="email">
     <input id="password" type="password" autocomplete="current-password" placeholder="password (almeno 12 caratteri)">
     <button id="entra">Entra</button>
-    <button id="registrati">Primo accesso: crea l'account</button>
     <p id="msg-accesso" class="nota"></p>
   </section>
 
@@ -248,18 +247,12 @@ async function mostra(vista) {
   }
 }
 
-async function accedi(registrazione) {
+async function accedi() {
   const email = $("email").value.trim(), password = $("password").value;
   $("msg-accesso").textContent = "";
   if (!email || password.length < 12) { $("msg-accesso").textContent = "Servono email e una password di almeno 12 caratteri."; return; }
   try {
-    if (registrazione) {
-      const d = await auth("signup", { email, password });
-      if (!d.access_token) { $("msg-accesso").textContent = "Account creato. Conferma l'email dal link che ti è arrivato, poi torna qui ed entra."; return; }
-      salvaSessione(d);
-    } else {
-      salvaSessione(await auth("token?grant_type=password", { email, password }));
-    }
+    salvaSessione(await auth("token?grant_type=password", { email, password }));
     $("password").value = "";
     await avvia();
   } catch (e) { $("msg-accesso").textContent = "Errore: " + e.message; }
@@ -272,9 +265,8 @@ async function avvia() {
   await mostra(vistaCorrente);
 }
 
-$("entra").onclick = () => accedi(false);
-$("registrati").onclick = () => accedi(true);
-$("password").addEventListener("keydown", (e) => { if (e.key === "Enter") accedi(false); });
+$("entra").onclick = () => accedi();
+$("password").addEventListener("keydown", (e) => { if (e.key === "Enter") accedi(); });
 $("schede").addEventListener("click", (e) => { const b = e.target.closest("button[data-vista]"); if (b) mostra(b.dataset.vista); });
 $("aggiorna").onclick = () => mostra(vistaCorrente);
 $("esci").onclick = async () => {
