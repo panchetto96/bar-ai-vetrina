@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-oBtl0XHRADnYKkty00i6NQ1rTyPaDFbq2Yo7ohAjMcM='; style-src 'unsafe-inline'; connect-src https://hhlsqicrbiyatyyrumgy.supabase.co; img-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-f4qmN0PJx3oAo7d/GoLMj/ePH4T6Cao4R9vQY29ouuE='; style-src 'unsafe-inline'; connect-src https://hhlsqicrbiyatyyrumgy.supabase.co; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
 <title>BAR-AI · gestore</title>
@@ -29,7 +29,9 @@
   .riquadro b { display: block; font-size: 18px; }
   .nota { opacity: .7; font-size: 13px; }
   .errore { color: #ff9d8a; }
-  #accesso { max-width: 360px; margin: 60px auto; display: grid; gap: 10px; }
+  #accesso, #secondo-fattore { max-width: 360px; margin: 60px auto; display: grid; gap: 10px; }
+  #mfa-qr img { background: #fff; padding: 10px; border-radius: 8px; width: 200px; height: 200px; }
+  #mfa-segreto { word-break: break-all; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -45,6 +47,16 @@
     <input id="password" type="password" autocomplete="current-password" placeholder="password (almeno 12 caratteri)">
     <button id="entra">Entra</button>
     <p id="msg-accesso" class="nota"></p>
+  </section>
+
+  <section id="secondo-fattore" hidden>
+    <p id="mfa-intro"></p>
+    <div id="mfa-qr"></div>
+    <p id="mfa-segreto" class="nota"></p>
+    <input id="mfa-codice" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="codice a 6 cifre">
+    <button id="mfa-conferma">Conferma</button>
+    <button id="mfa-annulla">Annulla</button>
+    <p id="msg-mfa" class="nota"></p>
   </section>
 
   <section id="pannello" hidden>
@@ -94,15 +106,22 @@ function salvaSessione(s) {
   else sessionStorage.removeItem("bar-gestore");
 }
 
-async function auth(percorso, corpo) {
-  const r = await fetch(BASE + "/auth/v1/" + percorso, {
-    method: "POST",
-    headers: { "apikey": CHIAVE_PUBBLICA, "content-type": "application/json" },
-    body: JSON.stringify(corpo),
-  });
+// Chiamata a Supabase Auth. Con `conSessione` porta il token del gestore (fattori MFA, profilo).
+async function auth(percorso, corpo, metodo = "POST", conSessione = false) {
+  const headers = { "apikey": CHIAVE_PUBBLICA };
+  if (corpo !== undefined) headers["content-type"] = "application/json";
+  if (conSessione) headers["authorization"] = "Bearer " + sessione.access_token;
+  const r = await fetch(BASE + "/auth/v1/" + percorso, { method: metodo, headers, body: corpo === undefined ? undefined : JSON.stringify(corpo) });
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.msg || d.error_description || d.message || ("errore " + r.status));
+  if (!r.ok) { const e = new Error(d.msg || d.error_description || d.message || ("errore " + r.status)); e.stato = r.status; throw e; }
   return d;
+}
+
+// Livello di accesso scritto nel token: "aal2" dopo password e codice dell'app autenticatore.
+// Serve solo a scegliere cosa mostrare: il controllo vero lo fa la funzione gestore.
+function livello(token) {
+  try { return JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).aal === "aal2" ? "aal2" : "aal1"; }
+  catch { return "aal1"; }
 }
 
 // Un solo rinnovo alla volta: due rinnovi con lo stesso token farebbero chiudere la sessione.
@@ -126,6 +145,7 @@ async function api(percorso, corpo, riprova = true) {
   if (r.status === 401 && riprova && await rinnova()) return api(percorso, corpo, false);
   const d = await r.json().catch(() => ({}));
   if (r.status === 401) { mostraAccesso("Accesso non autorizzato o sessione scaduta."); throw new Error("non autorizzato"); }
+  if (r.status === 403 && d.serve_codice) { secondoFattore(); throw new Error("non autorizzato"); }
   if (!r.ok) throw new Error(d.errore || ("errore " + r.status));
   return d;
 }
@@ -178,8 +198,61 @@ function interruttoreNascosto(tabellaDb) {
 
 function mostraAccesso(messaggio) {
   salvaSessione(null);
-  $("pannello").hidden = true; $("accesso").hidden = false; $("chi").textContent = "";
+  $("pannello").hidden = true; $("secondo-fattore").hidden = true; $("accesso").hidden = false; $("chi").textContent = "";
   $("msg-accesso").textContent = messaggio || "";
+}
+
+// Secondo fattore (TOTP di Supabase Auth). Con un fattore già attivo chiede il codice;
+// al primo accesso ne registra uno nuovo e mostra il codice QR da inquadrare.
+let fattoreMfa = null;
+async function secondoFattore() {
+  $("accesso").hidden = true; $("pannello").hidden = true; $("secondo-fattore").hidden = false;
+  $("chi").textContent = (sessione && sessione.email) || "";
+  $("mfa-qr").replaceChildren(); $("mfa-segreto").textContent = ""; $("msg-mfa").textContent = ""; $("mfa-codice").value = "";
+  $("mfa-intro").textContent = "…";
+  fattoreMfa = null;
+  try {
+    const utente = await auth("user", undefined, "GET", true);
+    const totp = (utente.factors || []).filter((f) => f.factor_type === "totp");
+    const attivo = totp.find((f) => f.status === "verified");
+    if (attivo) {
+      fattoreMfa = attivo.id;
+      $("mfa-intro").textContent = "Scrivi il codice a 6 cifre che vedi nell'app autenticatore.";
+    } else {
+      // Un tentativo di registrazione lasciato a metà va tolto, altrimenti ne restano due.
+      for (const f of totp) await auth("factors/" + encodeURIComponent(f.id), undefined, "DELETE", true);
+      const nuovo = await auth("factors", { factor_type: "totp", friendly_name: "gestore " + new Date().toISOString(), issuer: "BAR-AI gestore" }, "POST", true);
+      fattoreMfa = nuovo.id;
+      $("mfa-intro").textContent = "Attiva il doppio fattore: inquadra il codice QR con un'app autenticatore (per esempio Google Authenticator, Microsoft Authenticator, 1Password o Aegis), poi scrivi qui il codice a 6 cifre che compare.";
+      const qr = String(nuovo.totp.qr_code || "");
+      if (qr) $("mfa-qr").appendChild(el("img", null, { alt: "codice QR per l'app autenticatore", src: qr.startsWith("data:") ? qr : "data:image/svg+xml;charset=utf-8," + encodeURIComponent(qr) }));
+      $("mfa-segreto").textContent = "Se non puoi inquadrarlo, inserisci a mano questa chiave: " + nuovo.totp.secret;
+    }
+    $("mfa-codice").focus();
+  } catch (e) {
+    mostraAccesso("Non riesco a preparare il doppio fattore (" + e.message + "). Rientra.");
+  }
+}
+
+async function confermaCodice() {
+  const codice = $("mfa-codice").value.replace(/\s/g, "");
+  $("msg-mfa").textContent = "";
+  if (!fattoreMfa) return;
+  if (!/^\d{6}$/.test(codice)) { $("msg-mfa").textContent = "Il codice ha 6 cifre."; return; }
+  try {
+    const sfida = await auth("factors/" + encodeURIComponent(fattoreMfa) + "/challenge", {}, "POST", true);
+    salvaSessione(await auth("factors/" + encodeURIComponent(fattoreMfa) + "/verify", { challenge_id: sfida.id, code: codice }, "POST", true));
+    $("mfa-codice").value = "";
+    await avvia();
+  } catch (e) {
+    if (e.stato === 401) return mostraAccesso("Sessione scaduta: rientra con email e password.");
+    $("msg-mfa").textContent = "Codice non accettato (" + e.message + "). Aspetta il codice successivo e riprova.";
+  }
+}
+
+function esci(messaggio) {
+  if (sessione) { fetch(BASE + "/auth/v1/logout", { method: "POST", headers: { "apikey": CHIAVE_PUBBLICA, "authorization": "Bearer " + sessione.access_token } }).catch(() => {}); }
+  mostraAccesso(messaggio);
 }
 
 async function aggiornaStato() {
@@ -278,7 +351,8 @@ async function accedi() {
 
 async function avvia() {
   if (!sessione) return mostraAccesso();
-  $("accesso").hidden = true; $("pannello").hidden = false;
+  if (livello(sessione.access_token) !== "aal2") return secondoFattore();
+  $("accesso").hidden = true; $("secondo-fattore").hidden = true; $("pannello").hidden = false;
   $("chi").textContent = sessione.email || "";
   await mostra(vistaCorrente);
 }
@@ -287,10 +361,10 @@ $("entra").onclick = () => accedi();
 $("password").addEventListener("keydown", (e) => { if (e.key === "Enter") accedi(); });
 $("schede").addEventListener("click", (e) => { const b = e.target.closest("button[data-vista]"); if (b) mostra(b.dataset.vista); });
 $("aggiorna").onclick = () => mostra(vistaCorrente);
-$("esci").onclick = async () => {
-  if (sessione) { fetch(BASE + "/auth/v1/logout", { method: "POST", headers: { "apikey": CHIAVE_PUBBLICA, "authorization": "Bearer " + sessione.access_token } }).catch(() => {}); }
-  mostraAccesso("Sei uscito.");
-};
+$("esci").onclick = () => esci("Sei uscito.");
+$("mfa-conferma").onclick = () => confermaCodice();
+$("mfa-codice").addEventListener("keydown", (e) => { if (e.key === "Enter") confermaCodice(); });
+$("mfa-annulla").onclick = () => esci("");
 $("interruttore").onclick = () => {
   if (!statoBar) return;
   const apri = !statoBar.impostazioni.aperto;
