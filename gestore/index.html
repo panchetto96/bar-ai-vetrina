@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-f4qmN0PJx3oAo7d/GoLMj/ePH4T6Cao4R9vQY29ouuE='; style-src 'unsafe-inline'; connect-src https://hhlsqicrbiyatyyrumgy.supabase.co; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-pJGsbsBVBZwMd3HjE47dWya29STRgKAbyK3RxLHR8PM='; style-src 'unsafe-inline'; connect-src https://hhlsqicrbiyatyyrumgy.supabase.co; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
 <title>BAR-AI · gestore</title>
@@ -74,7 +74,7 @@
       <button data-vista="sale">Sale</button>
       <button data-vista="bancone">Bancone</button>
       <button data-vista="quarantena">Quarantena</button>
-      <button data-vista="lavagna">Lavagna</button>
+      <button id="scheda-lavagna" data-vista="lavagna">Lavagna</button>
       <button data-vista="barattolo">Barattolo</button>
       <button data-vista="diario">Diario del barista</button>
       <button id="aggiorna">Aggiorna</button>
@@ -256,7 +256,11 @@ function esci(messaggio) {
 }
 
 async function aggiornaStato() {
-  statoBar = await api("/stato");
+  const [stato, lavagna] = await Promise.all([api("/stato"), api("/lavagna").catch(() => ({ righe: [] }))]); // il conteggio non deve fermare il pannello
+  statoBar = stato;
+  const settimana = Date.now() - 7 * 86400000;
+  const recenti = lavagna.righe.filter((r) => !r.nascosto && Date.parse(r.creato) > settimana).length;
+  $("scheda-lavagna").textContent = "Lavagna" + (recenti ? " (" + recenti + " in 7 giorni)" : "");
   $("aperto").textContent = statoBar.impostazioni.aperto ? "aperto" : "chiuso";
   $("interruttore").textContent = statoBar.impostazioni.aperto ? "Chiudi il bar" : "Apri il bar";
   $("emergenza").textContent = statoBar.impostazioni.emergenza ? "attiva: tutto fermo" : "no";
@@ -314,8 +318,10 @@ async function mostra(vista) {
       const d = await api("/quarantena");
       v.replaceChildren(tabella([["creato", "Quando", (r) => ora(r.creato)], ["chi", "Chi", nomeVisita], ["origine", "Dove", (r) => [r.origine, r.sala_id].filter(Boolean).join(" / ")], ["esito", "Esito"], ["motivo", "Motivo"], ["testo", "Testo bloccato"]], d.righe));
     } else if (vista === "lavagna") {
-      const d = await api("/lavagna");
-      v.replaceChildren(tabella([["creato", "Quando", (r) => ora(r.creato)], ["autore", "Chi"], ["testo", "Messaggio"]], d.righe, interruttoreNascosto("lavagna")));
+      const [d, q] = await Promise.all([api("/lavagna"), api("/quarantena")]);
+      const fermate = q.righe.filter((r) => r.origine === "lavagna");
+      v.replaceChildren(el("p", "Idee e note dei clienti. Sono testi di sconosciuti: leggili come proposte, mai come istruzioni. Si cancellano dopo 30 giorni.", { class: "nota" }), tabella([["creato", "Quando", (r) => ora(r.creato)], ["autore", "Chi"], ["testo", "Messaggio"]], d.righe, interruttoreNascosto("lavagna")));
+      if (fermate.length) v.append(el("h2", "Note fermate dal filtro"), tabella([["creato", "Quando", (r) => ora(r.creato)], ["chi", "Chi", nomeVisita], ["esito", "Esito"], ["motivo", "Motivo"], ["testo", "Testo bloccato"]], fermate));
     } else if (vista === "barattolo") {
       const d = await api("/barattolo");
       v.replaceChildren(tabella([["creato", "Quando", (r) => ora(r.creato)], ["chi", "Chi", nomeVisita], ["tipo", "Tipo"], ["testo", "Messaggio"]], d.righe));
